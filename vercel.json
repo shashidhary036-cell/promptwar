@@ -4,13 +4,17 @@
   "buildCommand": "npm run build",
   "outputDirectory": "frontend/dist",
   "functions": {
-    "api/[...path].mjs": {
+    "api/index.mjs": {
       "maxDuration": 30,
       "memory": 1024,
       "includeFiles": "{backend/dist/**,backend/node_modules/@electric-sql/pglite/dist/**}"
     }
   },
   "rewrites": [
+    {
+      "source": "/api/(.*)",
+      "destination": "/api/index?__vpath=$1"
+    },
     {
       "source": "/((?!api(?:/|$)).*)",
       "destination": "/index.html"
