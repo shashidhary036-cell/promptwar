@@ -11,6 +11,8 @@
  * CRITICAL HONESTY RULE: Never invents AI results when Gemini API is unavailable.
  */
 
+import { GeminiClientError, generateGeminiMultimodal } from './geminiClient.js';
+
 export type ImageQualityGrade = 'HIGH' | 'MEDIUM' | 'LOW_BLURRY' | 'DARK_UNCLEAR';
 
 export interface StructuredImageAnalysis {
@@ -81,9 +83,6 @@ export async function analyzeItemImage(params: {
   }
 
   try {
-    const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-    const base64Data = params.imageBuffer.toString('base64');
-
     const prompt = `You are a cautious forensic Lost & Found vision analyst for a college campus.
 Analyze the uploaded photograph and return STRICT JSON matching this exact schema:
 {
@@ -109,48 +108,12 @@ CRITICAL RULES:
 3. Never transcribe credit card numbers, Aadhaar/PAN numbers, or lock-screen OTP notifications into distinctiveVisibleFeatures.
 4. Check honestly whether the image actually shows a "${params.reportedCategory}" (user description: "${(params.reportedDescription || '').slice(0, 200)}").`;
 
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 9000);
-
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          contents: [
-            {
-              parts: [
-                { text: prompt },
-                { inline_data: { mime_type: params.mimeType, data: base64Data } },
-              ],
-            },
-          ],
-          generationConfig: {
-            temperature: 0,
-            responseMimeType: 'application/json',
-          },
-        }),
-      }
+    const { text: rawText } = await generateGeminiMultimodal(
+      prompt,
+      params.imageBuffer,
+      params.mimeType,
+      { temperature: 0, responseMimeType: 'application/json', timeoutMs: 12000 }
     );
-    clearTimeout(timer);
-
-    if (!res.ok) {
-      return buildHonestFallbackAnalysis(
-        params.imageBuffer,
-        params.reportedCategory,
-        `Gemini API returned HTTP ${res.status}`
-      );
-    }
-
-    const json = (await res.json()) as {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-    };
-    const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text;
-    if (!rawText) {
-      return buildHonestFallbackAnalysis(params.imageBuffer, params.reportedCategory, 'Empty Gemini response');
-    }
 
     const parsed = JSON.parse(rawText) as Partial<StructuredImageAnalysis>;
     const qualityGrade: ImageQualityGrade = ['HIGH', 'MEDIUM', 'LOW_BLURRY', 'DARK_UNCLEAR'].includes(
@@ -192,7 +155,12 @@ CRITICAL RULES:
       isFallback: false,
     };
   } catch (err) {
-    const reason = err instanceof Error && err.name === 'AbortError' ? 'Gemini API timeout' : 'Gemini API unreachable';
+    const reason =
+      err instanceof GeminiClientError
+        ? `${err.code}: ${err.message}`
+        : err instanceof Error
+        ? err.message
+        : 'Gemini API unreachable';
     return buildHonestFallbackAnalysis(params.imageBuffer, params.reportedCategory, reason);
   }
 }

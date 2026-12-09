@@ -11,6 +11,8 @@
  *      (`black ↔ dark brown`), and plausible material similarity without assuming 100% identity.
  */
 
+import { generateGeminiText } from './geminiClient.js';
+
 export interface NormalizedTextProfile {
   canonicalTokens: string[];
   conceptClusters: string[];
@@ -303,59 +305,30 @@ export async function compareDescriptionsSemantic(params: {
       ? sharedConcepts.map((c) => c.replace('_', ' / ')).join(', ')
       : null;
 
-  // Optional Gemini Semantic Comparison (strictly falls back without inventing results!)
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (apiKey) {
+  // Optional Gemini Semantic Comparison via @google/genai SDK (strictly falls back without inventing results!)
+  if (process.env.GEMINI_API_KEY?.trim()) {
     try {
-      const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  {
-                    text: `Compare two campus Lost & Found item descriptions (English, Indian English, Telugu, or Tenglish).
+      const { text: rawText } = await generateGeminiText(
+        `Compare two campus Lost & Found item descriptions (English, Indian English, Telugu, or Tenglish).
 Treat synonyms like "Black leather wallet" and "Dark brown small purse" as potentially similar (around 72-86) without assuming they are identical.
 Return STRICT JSON: {"score": 0-100, "safeExplanation": "1 concise non-leaking reason"}.
 Lost: ${params.lostText.slice(0, 400)}
 Found: ${params.foundText.slice(0, 400)}`,
-                  },
-                ],
-              },
-            ],
-            generationConfig: { temperature: 0, responseMimeType: 'application/json' },
-          }),
-        }
+        { temperature: 0, responseMimeType: 'application/json', timeoutMs: 6000 }
       );
-      clearTimeout(timer);
-      if (res.ok) {
-        const json = (await res.json()) as {
-          candidates?: { content?: { parts?: { text?: string }[] } }[];
-        };
-        const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (rawText) {
-          const parsed = JSON.parse(rawText) as { score?: number; safeExplanation?: string };
-          const aiScore = Math.max(0, Math.min(100, Math.round(Number(parsed.score ?? fallbackScore))));
-          return {
-            score: aiScore,
-            sharedConcepts,
-            safeExplanation:
-              parsed.safeExplanation ||
-              (conceptHumanLabel
-                ? `Both descriptions refer to similar item type (${conceptHumanLabel}).`
-                : 'Descriptions share semantic similarity.'),
-            usedGemini: true,
-            crossLingualMatched,
-          };
-        }
-      }
+      const parsed = JSON.parse(rawText) as { score?: number; safeExplanation?: string };
+      const aiScore = Math.max(0, Math.min(100, Math.round(Number(parsed.score ?? fallbackScore))));
+      return {
+        score: aiScore,
+        sharedConcepts,
+        safeExplanation:
+          parsed.safeExplanation ||
+          (conceptHumanLabel
+            ? `Both descriptions refer to similar item type (${conceptHumanLabel}).`
+            : 'Descriptions share semantic similarity.'),
+        usedGemini: true,
+        crossLingualMatched,
+      };
     } catch {
       // Controlled fallback below
     }

@@ -13,11 +13,13 @@
     "test:fraud": "tsx src/tests/fraudVerification.test.ts",
     "test:workflow": "tsx src/tests/agentWorkflow.test.ts",
     "test:qa": "tsx src/tests/qaAttackSuite.test.ts",
+    "test:gemini": "tsx src/tests/geminiIntegration.test.ts",
     "demo:live": "tsx src/scripts/runLiveDemo.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.2.15",
     "@google-cloud/storage": "^7.15.0",
+    "@google/genai": "^3.8.0",
     "bcryptjs": "^2.4.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.5",

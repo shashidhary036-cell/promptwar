@@ -5,6 +5,8 @@
  * to deterministic campus rule-based scoring when API is unavailable or unconfigured (INC-34).
  */
 
+import { generateGeminiText } from './geminiClient.js';
+
 export interface MatchScoreResult {
   engine: 'HYBRID_AI' | 'SQL_FALLBACK';
   compositeScore: number;
@@ -81,65 +83,36 @@ export async function scoreLostFoundPair(params: {
     : 74;
   const timeScore = 90;
 
-  const apiKey = process.env.GEMINI_API_KEY?.trim();
-  if (apiKey) {
+  if (process.env.GEMINI_API_KEY?.trim()) {
     try {
-      const model = process.env.GEMINI_MODEL || 'gemini-2.5-flash';
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  {
-                    text: `Compare these campus Lost & Found items strictly on non-sensitive attributes and return ONLY valid JSON {"textScore":0-100,"reason":"short safe reason"}.
+      const { text: rawText } = await generateGeminiText(
+        `Compare these campus Lost & Found items strictly on non-sensitive attributes and return ONLY valid JSON {"textScore":0-100,"reason":"short safe reason"}.
 Lost: category=${params.lostCategory}, name=${params.lostName}, color=${params.lostColor}, desc=${params.lostDesc}
 Found: category=${params.foundCategory}, color=${params.foundColor}, desc=${params.foundDesc}`,
-                  },
-                ],
-              },
-            ],
-            generationConfig: { temperature: 0, responseMimeType: 'application/json' },
-          }),
-        }
+        { temperature: 0, responseMimeType: 'application/json', timeoutMs: 6000 }
       );
-      clearTimeout(timeout);
-      if (res.ok) {
-        const json = (await res.json()) as {
-          candidates?: { content?: { parts?: { text?: string }[] } }[];
-        };
-        const rawText = json.candidates?.[0]?.content?.parts?.[0]?.text;
-        if (rawText) {
-          const parsed = JSON.parse(rawText) as { textScore?: number; reason?: string };
-          const aiText = Math.max(0, Math.min(100, Math.round(parsed.textScore ?? textScore)));
-          const composite = Math.round(aiText * 0.4 + catColor * 0.3 + locScore * 0.2 + timeScore * 0.1);
-          return {
-            engine: 'HYBRID_AI',
-            compositeScore: composite,
-            scoreBreakdown: {
-              visual: Math.min(95, Math.round((aiText + colScore) / 2)),
-              crossLingualText: aiText,
-              categoryColor: catColor,
-              campusProximity: locScore,
-              timePlausibility: timeScore,
-            },
-            safeMatchReasons: [
-              parsed.reason || 'Gemini cross-lingual semantic match',
-              `Category & color affinity (${catColor}%)`,
-              params.lostUnknownLoc
-                ? 'Campus-wide location tolerance applied'
-                : `Campus proximity score (${locScore}%)`,
-            ],
-            crossLingualMatched: crossLingual,
-          };
-        }
-      }
+      const parsed = JSON.parse(rawText) as { textScore?: number; reason?: string };
+      const aiText = Math.max(0, Math.min(100, Math.round(parsed.textScore ?? textScore)));
+      const composite = Math.round(aiText * 0.4 + catColor * 0.3 + locScore * 0.2 + timeScore * 0.1);
+      return {
+        engine: 'HYBRID_AI',
+        compositeScore: composite,
+        scoreBreakdown: {
+          visual: Math.min(95, Math.round((aiText + colScore) / 2)),
+          crossLingualText: aiText,
+          categoryColor: catColor,
+          campusProximity: locScore,
+          timePlausibility: timeScore,
+        },
+        safeMatchReasons: [
+          parsed.reason || 'Gemini cross-lingual semantic match',
+          `Category & color affinity (${catColor}%)`,
+          params.lostUnknownLoc
+            ? 'Campus-wide location tolerance applied'
+            : `Campus proximity score (${locScore}%)`,
+        ],
+        crossLingualMatched: crossLingual,
+      };
     } catch {
       // Fall through cleanly to deterministic SQL fallback (INC-34 resilience)
     }
