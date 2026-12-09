@@ -130,18 +130,20 @@ export async function initDatabase(): Promise<DbClient> {
     await pool.query('SELECT 1');
     activeDb = createPoolAdapter(pool);
   } else {
-    const rawDir = process.env.PG_DATA_DIR || './data/pgdata';
-    const dataDir = path.resolve(process.cwd(), rawDir);
+    const rawDir = process.env.PG_DATA_DIR || (process.env.VERCEL ? '/tmp/reclaimai-pgdata' : './data/pgdata');
+    const dataDir = path.isAbsolute(rawDir) ? rawDir : path.resolve(process.cwd(), rawDir);
     fs.mkdirSync(dataDir, { recursive: true });
     const pglite = new PGlite(dataDir);
     await pglite.waitReady;
     activeDb = createPgliteAdapter(pglite);
   }
 
-  // Run schema migrations idempotently (supports both tsx dev src/ and compiled dist/)
+  // Run schema migrations idempotently (supports tsx dev, compiled dist/, and Vercel /var/task)
   const schemaCandidates = [
     path.resolve(__dirname, 'schema.sql'),
     path.resolve(process.cwd(), 'src/db/schema.sql'),
+    path.resolve(process.cwd(), 'backend/dist/db/schema.sql'),
+    path.resolve(process.cwd(), 'backend/src/db/schema.sql'),
     path.resolve(__dirname, '../../src/db/schema.sql'),
   ];
   const schemaPath = schemaCandidates.find((p) => fs.existsSync(p));

@@ -20,7 +20,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 function resolveFrontendDistDir(): string | null {
-  if (process.env.SERVE_FRONTEND === 'false') return null;
+  if (process.env.SERVE_FRONTEND === 'false' || process.env.VERCEL === '1') return null;
   const candidates = [
     process.env.FRONTEND_DIST_DIR ? path.resolve(process.env.FRONTEND_DIST_DIR) : '',
     path.resolve(process.cwd(), 'public'),

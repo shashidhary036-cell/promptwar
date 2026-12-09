@@ -95,6 +95,16 @@ export interface StoredImageResult {
   exifStripped: boolean;
 }
 
+function getUploadsRoot(): string {
+  if (process.env.UPLOAD_DIR?.trim()) {
+    return path.resolve(process.env.UPLOAD_DIR.trim());
+  }
+  if (process.env.VERCEL) {
+    return '/tmp/reclaimai-uploads';
+  }
+  return path.resolve(process.cwd(), 'uploads');
+}
+
 export class StorageUnavailableError extends Error {
   statusCode = 503;
   constructor(message = 'Image storage service is temporarily unavailable. Your text report can still be submitted without photos.') {
@@ -142,7 +152,7 @@ export async function storeSecureImage(
 
   // Secure local disk storage fallback (never served statically without auth!)
   try {
-    const uploadsRoot = path.resolve(process.cwd(), 'uploads');
+    const uploadsRoot = getUploadsRoot();
     const fullPath = path.join(uploadsRoot, objectKey);
     fs.mkdirSync(path.dirname(fullPath), { recursive: true });
     fs.writeFileSync(fullPath, cleanBuffer);
@@ -167,7 +177,7 @@ export async function readSecureImage(provider: 'GCS' | 'LOCAL', bucket: string,
     return contents;
   }
   // Prevent path traversal
-  const uploadsRoot = path.resolve(process.cwd(), 'uploads');
+  const uploadsRoot = getUploadsRoot();
   const target = path.resolve(uploadsRoot, objectKey);
   if (!target.startsWith(uploadsRoot)) {
     throw new Error('Invalid object key path');
