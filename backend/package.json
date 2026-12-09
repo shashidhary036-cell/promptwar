@@ -12,7 +12,8 @@
     "test:matching": "tsx src/tests/matchingEngine.test.ts",
     "test:fraud": "tsx src/tests/fraudVerification.test.ts",
     "test:workflow": "tsx src/tests/agentWorkflow.test.ts",
-    "test:qa": "tsx src/tests/qaAttackSuite.test.ts"
+    "test:qa": "tsx src/tests/qaAttackSuite.test.ts",
+    "demo:live": "tsx src/scripts/runLiveDemo.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.2.15",

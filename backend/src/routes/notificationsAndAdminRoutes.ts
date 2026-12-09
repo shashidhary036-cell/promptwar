@@ -373,3 +373,52 @@ notificationsAndAdminRouter.post(
     }
   }
 );
+
+// POST /api/admin/demo-reset — Repeatable Hackathon Demo Reset (strictly limited to 3 demo personas; disabled in prod unless ALLOW_DEMO_RESET=true)
+const DEMO_PERSONA_EMAILS = [
+  'rahul.verma@campus.edu.in',
+  'kiran.kumar@campus.edu.in',
+  'vikram.impostor@campus.edu.in',
+];
+
+notificationsAndAdminRouter.post(
+  '/admin/demo-reset',
+  requireAuth,
+  requireRole('admin'),
+  async (req, res, next) => {
+    try {
+      if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_RESET !== 'true') {
+        res.status(403).json({ error: 'Demo reset is disabled in production.' });
+        return;
+      }
+      const db = getDb();
+      const usersRes = await db.query<{ id: string }>(
+        `SELECT id FROM users WHERE campus_email = ANY($1::text[])`,
+        [DEMO_PERSONA_EMAILS]
+      );
+      const userIds = usersRes.rows.map((u) => u.id);
+
+      if (userIds.length > 0) {
+        await db.transaction(async (tx) => {
+          await tx.query(`DELETE FROM workflow_status_history WHERE workflow_case_id IN (SELECT id FROM workflow_cases WHERE owner_user_id = ANY($1::uuid[]) OR finder_user_id = ANY($1::uuid[]))`, [userIds]);
+          await tx.query(`DELETE FROM workflow_cases WHERE owner_user_id = ANY($1::uuid[]) OR finder_user_id = ANY($1::uuid[])`, [userIds]);
+          await tx.query(`DELETE FROM item_handover WHERE recovery_request_id IN (SELECT id FROM recovery_requests WHERE claimant_user_id = ANY($1::uuid[]))`, [userIds]);
+          await tx.query(`DELETE FROM verification_answers WHERE claimant_user_id = ANY($1::uuid[]) OR recovery_request_id IN (SELECT id FROM recovery_requests WHERE claimant_user_id = ANY($1::uuid[]))`, [userIds]);
+          await tx.query(`DELETE FROM verification_questions WHERE found_item_id IN (SELECT id FROM found_items WHERE finder_user_id = ANY($1::uuid[]))`, [userIds]);
+          await tx.query(`DELETE FROM recovery_requests WHERE claimant_user_id = ANY($1::uuid[]) OR found_item_id IN (SELECT id FROM found_items WHERE finder_user_id = ANY($1::uuid[])) OR lost_item_id IN (SELECT id FROM lost_items WHERE user_id = ANY($1::uuid[]))`, [userIds]);
+          await tx.query(`DELETE FROM matches WHERE lost_item_id IN (SELECT id FROM lost_items WHERE user_id = ANY($1::uuid[])) OR found_item_id IN (SELECT id FROM found_items WHERE finder_user_id = ANY($1::uuid[]))`, [userIds]);
+          await tx.query(`DELETE FROM item_images WHERE uploaded_by = ANY($1::uuid[])`, [userIds]);
+          await tx.query(`DELETE FROM reports_and_abuse WHERE reporter_user_id = ANY($1::uuid[]) OR reported_user_id = ANY($1::uuid[])`, [userIds]);
+          await tx.query(`DELETE FROM notifications WHERE user_id = ANY($1::uuid[])`, [userIds]);
+          await tx.query(`DELETE FROM lost_items WHERE user_id = ANY($1::uuid[])`, [userIds]);
+          await tx.query(`DELETE FROM found_items WHERE finder_user_id = ANY($1::uuid[])`, [userIds]);
+          await tx.query(`DELETE FROM users WHERE id = ANY($1::uuid[])`, [userIds]);
+        });
+      }
+
+      res.json({ reset: true, clearedUsers: userIds.length, demoEmails: DEMO_PERSONA_EMAILS });
+    } catch (err) {
+      next(err);
+    }
+  }
+);

@@ -927,6 +927,17 @@ matchesAndRecoveryRouter.post('/recovery-requests/:id/approve', requireAuth, req
       );
 
       if (nextStatus === 'APPROVED_FOR_PICKUP') {
+        const foundInfo = await tx.query<{
+          finder_user_id: string | null;
+          asset_tag_code: string;
+          custody_status: string;
+          current_custody_location: string;
+        }>(
+          `SELECT finder_user_id, asset_tag_code, custody_status, current_custody_location FROM found_items WHERE id = $1`,
+          [c.found_item_id]
+        );
+        const fItem = foundInfo.rows[0];
+
         await tx.query(`UPDATE found_items SET custody_status = 'APPROVED_FOR_PICKUP', updated_at = NOW() WHERE id = $1`, [
           c.found_item_id,
         ]);
@@ -940,6 +951,24 @@ matchesAndRecoveryRouter.post('/recovery-requests/:id/approve', requireAuth, req
             'Your ownership verification was approved! Bring physical College/Govt ID and open your rotating Pickup QR at the Security Desk.',
           ]
         );
+
+        // Notify the finder with safe campus desk handover instructions (never expose owner's personal phone/PII)
+        if (fItem?.finder_user_id && String(fItem.finder_user_id) !== String(c.claimant_user_id)) {
+          const isWithFinder = fItem.custody_status === 'WITH_FINDER';
+          const finderMsg = isWithFinder
+            ? `Ownership verified for ${fItem.asset_tag_code} (${c.claim_code}). Safe Handover Instructions: Please deposit the item at ${fItem.current_custody_location || 'Main Gate Security Desk'} within 24 hours so Campus Security can verify the owner's College ID & rotating Pickup QR. Never meet privately off-campus or request money.`
+            : `Ownership verified for ${fItem.asset_tag_code} (${c.claim_code}). Thank you! Because the item is already in custody at ${fItem.current_custody_location || 'Main Gate Security Desk'}, Campus Security will complete the verified ID + Pickup QR handover safely.`;
+          await tx.query(
+            `INSERT INTO notifications (id, user_id, priority, category, title, message, channels_sent_json, action_url, action_label)
+             VALUES ($1,$2,'P1','CUSTODY',$3,$4,'["IN_APP","CAMPUS_EMAIL"]'::jsonb,'/my-reports','View Handover Instructions')`,
+            [
+              crypto.randomUUID(),
+              fItem.finder_user_id,
+              `Handover Instructions (${fItem.asset_tag_code})`,
+              finderMsg,
+            ]
+          );
+        }
       }
 
       await recordAuditAction(

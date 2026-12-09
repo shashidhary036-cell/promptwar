@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Activity,
@@ -34,6 +34,9 @@ export const AdminDashboardPage: React.FC = () => {
     ['UNDER_REVIEW', 'CONTESTED', 'AWAITING_2ND_APPROVAL'].includes(c.status)
   );
   const openFraud = fraudReports.filter((f) => f.status !== 'RESOLVED');
+  const completedRecoveries = claims.filter((c) => c.status === 'COMPLETED').length;
+  const [showAllAudit, setShowAllAudit] = useState(false);
+  const visibleAuditLogs = showAllAudit ? auditLogs : auditLogs.slice(0, 15);
 
   return (
     <div className="space-y-6">
@@ -84,9 +87,9 @@ export const AdminDashboardPage: React.FC = () => {
           accent="rose"
         />
         <StatCard
-          label="Active Lost Reports"
-          value={lostReports.filter((r) => r.status !== 'CLOSED' && r.status !== 'RECOVERED').length}
-          sublabel="99.5% uptime • Hash-chained logs"
+          label="Completed Recoveries"
+          value={completedRecoveries}
+          sublabel={`${lostReports.filter((r) => r.status !== 'CLOSED' && r.status !== 'RECOVERED').length} active lost • Hash-chained`}
           icon={<FileSearch className="h-5 w-5" />}
           accent="emerald"
         />
@@ -165,7 +168,18 @@ export const AdminDashboardPage: React.FC = () => {
               <h2 className="flex items-center gap-2 text-base font-bold text-slate-900">
                 <Lock className="h-4 w-4 shrink-0 text-brand-600" /> Immutable Hash-Chained Custody Audit Ledger
               </h2>
-              <Badge variant="emerald">SHA-256 Chain Verified</Badge>
+              <div className="flex items-center gap-2">
+                <Badge variant="emerald">SHA-256 Chain Verified</Badge>
+                {auditLogs.length > 15 && (
+                  <button
+                    type="button"
+                    onClick={() => setShowAllAudit((v) => !v)}
+                    className="btn-secondary px-2.5 py-1 text-[11px]"
+                  >
+                    {showAllAudit ? 'Show Latest 15' : `Show All (${auditLogs.length})`}
+                  </button>
+                )}
+              </div>
             </div>
             <div className="mt-4 overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -179,7 +193,7 @@ export const AdminDashboardPage: React.FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-slate-700">
-                  {auditLogs.slice(0, 6).map((a) => (
+                  {visibleAuditLogs.map((a) => (
                     <tr key={a.id}>
                       <td className="whitespace-nowrap py-2.5 pr-3 text-slate-600">{a.timestamp}</td>
                       <td className="whitespace-nowrap py-2.5 pr-3 font-semibold text-slate-900">{a.actor}</td>
