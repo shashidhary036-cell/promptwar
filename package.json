@@ -1,0 +1,14 @@
+{
+  "name": "reclaimai-platform",
+  "version": "1.0.0",
+  "private": true,
+  "description": "ReclaimAI — Privacy-First AI-Powered Campus Lost & Found Platform",
+  "scripts": {
+    "install:all": "npm --prefix backend install && npm --prefix frontend install",
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build && npm --prefix backend run build",
+    "start": "npm --prefix backend run start",
+    "test:all": "npm --prefix backend run test:qa && npm --prefix backend run test:workflow && npm --prefix backend run test:fraud && npm --prefix backend run test:matching && npm --prefix backend run test:api"
+  }
+}

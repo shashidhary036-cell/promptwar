@@ -1,0 +1,15 @@
+.git
+.gitignore
+node_modules
+**/node_modules
+**/dist
+.env
+**/.env
+**/.env.*
+!backend/.env.example
+!frontend/.env.example
+backend/data
+backend/uploads
+docs
+*.log
+*.md
