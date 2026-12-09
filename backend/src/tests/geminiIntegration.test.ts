@@ -88,7 +88,7 @@ async function run() {
   // --- ERROR-HANDLING TESTS (ALWAYS EXECUTED) ---
 
   // Test A: Invalid API key handling (never leaks secret)
-  const fakeInvalidKey = 'AIzaSyInvalidKeyForReclaimAiTest1234567890';
+  const fakeInvalidKey = 'INVALID_TEST_KEY_FOR_RECLAIMAI_NOT_A_SECRET';
   let invalidCaught = false;
   try {
     await generateGeminiText('Reply with OK', { apiKey: fakeInvalidKey, timeoutMs: 8000 });

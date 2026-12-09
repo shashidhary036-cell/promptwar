@@ -4,7 +4,15 @@
  */
 
 const TOKEN_KEY = 'reclaimai_auth_token_v1';
-const API_BASE = (import.meta.env.VITE_API_URL as string | undefined)?.replace(/\/$/, '') || '';
+const API_BASE = (
+  (import.meta.env.VITE_API_BASE_URL as string | undefined) ||
+  (import.meta.env.VITE_API_URL as string | undefined) ||
+  ''
+).replace(/\/$/, '');
+
+export function getApiBaseUrl(): string {
+  return API_BASE;
+}
 
 export function getStoredToken(): string | null {
   try {
@@ -53,13 +61,20 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   });
 
   const text = await res.text();
-  const data = text ? JSON.parse(text) : {};
+  let data: Record<string, unknown> = {};
+  if (text) {
+    try {
+      data = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      data = { error: `Unexpected server response (${res.status})` };
+    }
+  }
 
   if (!res.ok) {
     throw new ApiError(
-      data.error || `Request failed (${res.status})`,
+      (typeof data.error === 'string' && data.error) || `Request failed (${res.status})`,
       res.status,
-      Array.isArray(data.details) ? data.details : undefined
+      Array.isArray(data.details) ? (data.details as { field: string; message: string }[]) : undefined
     );
   }
   return data as T;

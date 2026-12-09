@@ -83,19 +83,35 @@ export function createApp() {
 
   const allowedOrigins = (process.env.CORS_ORIGIN || 'http://localhost:5173')
     .split(',')
-    .map((o) => o.trim())
+    .map((o) => o.trim().replace(/\/$/, ''))
     .filter(Boolean);
+  const allowVercelPreviews = process.env.CORS_ALLOW_VERCEL_PREVIEWS === 'true';
 
   app.use(
-    cors({
-      origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
-          callback(null, true);
-        } else {
-          callback(new Error('Origin not allowed by CORS'));
-        }
-      },
-      credentials: true,
+    cors((req, callback) => {
+      const origin = req.headers.origin?.replace(/\/$/, '');
+      const host = req.get('host');
+      const sameOriginHttps = host ? `https://${host}` : '';
+      const sameOriginHttp = host ? `http://${host}` : '';
+
+      const isAllowed =
+        !origin ||
+        origin === sameOriginHttps ||
+        origin === sameOriginHttp ||
+        allowedOrigins.includes('*') ||
+        allowedOrigins.includes(origin) ||
+        (allowVercelPreviews && /^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin));
+
+      if (isAllowed) {
+        callback(null, {
+          origin: true,
+          credentials: true,
+          methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'],
+          allowedHeaders: ['Content-Type', 'Authorization'],
+        });
+      } else {
+        callback(new Error('Origin not allowed by CORS'));
+      }
     })
   );
 
