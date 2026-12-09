@@ -11,7 +11,47 @@
  *      (`black ↔ dark brown`), and plausible material similarity without assuming 100% identity.
  */
 
+import crypto from 'node:crypto';
+import { z } from 'zod';
 import { generateGeminiText } from './geminiClient.js';
+
+const geminiSemanticSchema = z.object({
+  score: z.coerce.number().min(0).max(100),
+  safeExplanation: z.string().trim().min(3).max(280).optional(),
+});
+
+interface SemanticCacheEntry {
+  score: number;
+  safeExplanation: string;
+  expiresAt: number;
+}
+
+const SEMANTIC_CACHE_MAX = 250;
+const SEMANTIC_CACHE_TTL_MS = 10 * 60 * 1000;
+const semanticCache = new Map<string, SemanticCacheEntry>();
+
+function buildSemanticCacheKey(lostText: string, foundText: string): string {
+  const normalized = `${lostText.trim().toLowerCase().slice(0, 400)}||${foundText.trim().toLowerCase().slice(0, 400)}`;
+  return crypto.createHash('sha256').update(normalized).digest('hex');
+}
+
+function getCachedSemantic(key: string): SemanticCacheEntry | null {
+  const hit = semanticCache.get(key);
+  if (!hit) return null;
+  if (hit.expiresAt < Date.now()) {
+    semanticCache.delete(key);
+    return null;
+  }
+  return hit;
+}
+
+function setCachedSemantic(key: string, entry: Omit<SemanticCacheEntry, 'expiresAt'>): void {
+  if (semanticCache.size >= SEMANTIC_CACHE_MAX) {
+    const oldestKey = semanticCache.keys().next().value;
+    if (oldestKey) semanticCache.delete(oldestKey);
+  }
+  semanticCache.set(key, { ...entry, expiresAt: Date.now() + SEMANTIC_CACHE_TTL_MS });
+}
 
 export interface NormalizedTextProfile {
   canonicalTokens: string[];
@@ -305,8 +345,20 @@ export async function compareDescriptionsSemantic(params: {
       ? sharedConcepts.map((c) => c.replace('_', ' / ')).join(', ')
       : null;
 
-  // Optional Gemini Semantic Comparison via @google/genai SDK (strictly falls back without inventing results!)
+  // Optional Gemini Semantic Comparison via @google/genai SDK (with bounded TTL cache & strict Zod validation)
   if (process.env.GEMINI_API_KEY?.trim()) {
+    const cacheKey = buildSemanticCacheKey(params.lostText, params.foundText);
+    const cached = getCachedSemantic(cacheKey);
+    if (cached) {
+      return {
+        score: cached.score,
+        sharedConcepts,
+        safeExplanation: cached.safeExplanation,
+        usedGemini: true,
+        crossLingualMatched,
+      };
+    }
+
     try {
       const { text: rawText } = await generateGeminiText(
         `Compare two campus Lost & Found item descriptions (English, Indian English, Telugu, or Tenglish).
@@ -316,19 +368,23 @@ Lost: ${params.lostText.slice(0, 400)}
 Found: ${params.foundText.slice(0, 400)}`,
         { temperature: 0, responseMimeType: 'application/json', timeoutMs: 10000 }
       );
-      const parsed = JSON.parse(rawText) as { score?: number; safeExplanation?: string };
-      const aiScore = Math.max(0, Math.min(100, Math.round(Number(parsed.score ?? fallbackScore))));
-      return {
-        score: aiScore,
-        sharedConcepts,
-        safeExplanation:
-          parsed.safeExplanation ||
+      const validated = geminiSemanticSchema.safeParse(JSON.parse(rawText));
+      if (validated.success) {
+        const aiScore = Math.max(0, Math.min(100, Math.round(validated.data.score)));
+        const safeExplanation =
+          validated.data.safeExplanation ||
           (conceptHumanLabel
             ? `Both descriptions refer to similar item type (${conceptHumanLabel}).`
-            : 'Descriptions share semantic similarity.'),
-        usedGemini: true,
-        crossLingualMatched,
-      };
+            : 'Descriptions share semantic similarity.');
+        setCachedSemantic(cacheKey, { score: aiScore, safeExplanation });
+        return {
+          score: aiScore,
+          sharedConcepts,
+          safeExplanation,
+          usedGemini: true,
+          crossLingualMatched,
+        };
+      }
     } catch {
       // Controlled fallback below
     }

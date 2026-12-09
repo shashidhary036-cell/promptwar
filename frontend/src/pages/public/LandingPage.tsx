@@ -4,7 +4,6 @@ import {
   ArrowRight,
   CheckCircle2,
   Clock,
-  Globe,
   Lock,
   Mic,
   PackageCheck,

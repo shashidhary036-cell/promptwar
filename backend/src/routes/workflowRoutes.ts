@@ -55,13 +55,25 @@ workflowRouter.get('/cases', requireAuth, async (req, res, next) => {
       params
     );
 
-    const cases = [];
-    for (const row of rowsRes.rows) {
-      const hist = await db.query(
-        'SELECT * FROM workflow_status_history WHERE workflow_case_id = $1 ORDER BY created_at ASC',
-        [row.id]
+    // Batch-fetch status histories in 1 query (eliminates N+1 queries)
+    const caseIds = rowsRes.rows.map((r) => String(r.id));
+    const histMap = new Map<string, Record<string, unknown>[]>();
+    if (caseIds.length > 0) {
+      const histAll = await db.query(
+        'SELECT * FROM workflow_status_history WHERE workflow_case_id = ANY($1::uuid[]) ORDER BY created_at ASC',
+        [caseIds]
       );
-      cases.push({
+      for (const h of histAll.rows) {
+        const cid = String(h.workflow_case_id);
+        const bucket = histMap.get(cid);
+        if (bucket) bucket.push(h);
+        else histMap.set(cid, [h]);
+      }
+    }
+
+    const cases = rowsRes.rows.map((row) => {
+      const histRows = histMap.get(String(row.id)) ?? [];
+      return {
         id: row.id,
         caseCode: row.case_code,
         lostItemId: row.lost_item_id,
@@ -77,7 +89,7 @@ workflowRouter.get('/cases', requireAuth, async (req, res, next) => {
         handoverCompleted: Boolean(row.handover_completed),
         edgeCaseFlag: row.edge_case_flag ?? undefined,
         agentTrace: Array.isArray(row.agent_trace_json) ? row.agent_trace_json : [],
-        statusHistory: hist.rows.map((h) => ({
+        statusHistory: histRows.map((h) => ({
           id: h.id,
           fromStatus: h.from_status,
           toStatus: h.to_status,
@@ -87,8 +99,8 @@ workflowRouter.get('/cases', requireAuth, async (req, res, next) => {
           createdAt: h.created_at,
         })),
         updatedAt: row.updated_at,
-      });
-    }
+      };
+    });
 
     res.json({ items: cases });
   } catch (err) {

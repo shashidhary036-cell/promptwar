@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { apiClient, ApiError, getStoredToken, setStoredToken } from '../services/apiClient';
 import { dataService } from '../services/dataService';
 import {
@@ -175,16 +175,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [auditLogs, setAuditLogs] = useState<AuditLogEntry[]>([]);
   const [drafts, setDrafts] = useState<DraftReport[]>(() => dataService.loadDrafts());
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const toastTimersRef = useRef<Map<string, number>>(new Map());
+
+  useEffect(() => {
+    const timers = toastTimersRef.current;
+    return () => {
+      for (const timerId of timers.values()) {
+        window.clearTimeout(timerId);
+      }
+      timers.clear();
+    };
+  }, []);
+
+  const dismissToast = useCallback((id: string) => {
+    const existing = toastTimersRef.current.get(id);
+    if (existing !== undefined) {
+      window.clearTimeout(existing);
+      toastTimersRef.current.delete(id);
+    }
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
 
   const pushToast = useCallback((toast: Omit<ToastMessage, 'id'>) => {
     const id = `toast-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     setToasts((prev) => [...prev, { ...toast, id }]);
-    window.setTimeout(() => {
+    const timerId = window.setTimeout(() => {
+      toastTimersRef.current.delete(id);
       setToasts((prev) => prev.filter((t) => t.id !== id));
     }, 4500);
+    toastTimersRef.current.set(id, timerId);
   }, []);
-
-  const dismissToast = (id: string) => setToasts((prev) => prev.filter((t) => t.id !== id));
 
   const fetchPublicBoards = useCallback(async () => {
     try {
@@ -587,13 +607,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const securityTransferDesk = async (foundItemId: string, newDeskId: string, newShelf: string) => {
     const desk = desks.find((d) => d.id === newDeskId);
     if (!desk) return;
-    await apiClient.patch(`/api/found-items/${foundItemId}/custody`, {
-      custodyDeskId: desk.id,
-      currentCustodyLocation: desk.name,
-      shelfBinCode: newShelf,
-    });
-    await refreshAll();
-    pushToast({ type: 'success', title: 'Custody transfer logged in DB', description: `${desk.name} • ${newShelf}` });
+    try {
+      await apiClient.patch(`/api/found-items/${foundItemId}/custody`, {
+        custodyDeskId: desk.id,
+        currentCustodyLocation: desk.name,
+        shelfBinCode: newShelf,
+      });
+      await refreshAll();
+      pushToast({ type: 'success', title: 'Custody transfer logged in DB', description: `${desk.name} • ${newShelf}` });
+    } catch (err) {
+      pushToast({ type: 'error', title: 'Custody transfer failed', description: err instanceof ApiError ? err.message : '' });
+    }
   };
 
   const updateUserStatus = async (userId: string, status: UserProfile['status']) => {
@@ -607,81 +631,115 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateFraudStatus = async (fraudId: string, status: FraudReport['status']) => {
-    await apiClient.patch(`/api/admin/fraud/${fraudId}`, { status });
-    await refreshAll();
-    pushToast({ type: 'success', title: `Abuse case updated to ${status}` });
+    try {
+      await apiClient.patch(`/api/admin/fraud/${fraudId}`, { status });
+      await refreshAll();
+      pushToast({ type: 'success', title: `Abuse case updated to ${status}` });
+    } catch (err) {
+      pushToast({ type: 'error', title: 'Abuse update failed', description: err instanceof ApiError ? err.message : '' });
+    }
   };
 
   const flagReportAsResolved = async (lostId: string, status: LostReport['status']) => {
-    await apiClient.patch(`/api/lost-items/${lostId}`, { status });
-    await refreshAll();
-    pushToast({ type: 'info', title: `Lost report updated to ${status}` });
+    try {
+      await apiClient.patch(`/api/lost-items/${lostId}`, { status });
+      await refreshAll();
+      pushToast({ type: 'info', title: `Lost report updated to ${status}` });
+    } catch (err) {
+      pushToast({ type: 'error', title: 'Status update failed', description: err instanceof ApiError ? err.message : '' });
+    }
   };
 
-  return (
-    <AppContext.Provider
-      value={{
-        isMockPrototype: false,
-        backendConnected,
-        backendMode,
-        language,
-        setLanguage,
-        isOfflineSimulated,
-        setIsOfflineSimulated,
-        aiDegradedMode,
-        setAiDegradedMode,
-        isAuthenticated,
-        currentUser,
-        loginWithCredentials,
-        loginAsRole,
-        registerUser,
-        logout,
-        updateProfile,
-        addRegisteredBelonging,
-        users,
-        zones,
-        desks,
-        lostReports,
-        publicLostReports,
-        foundItems,
-        publicFoundItems,
-        hiddenValuablesCount,
-        matches,
-        claims,
-        notifications,
-        fraudReports,
-        auditLogs,
-        drafts,
-        refreshAll,
-        saveDraft,
-        deleteDraft,
-        submitLostReport,
-        editLostReport,
-        deleteLostReport,
-        submitFoundItem,
-        closeLostReport,
-        dismissMatch,
-        submitBlindVerification,
-        authorizeProxy,
-        extendPickupHold,
-        markNotificationRead,
-        markAllNotificationsRead,
-        adminApproveClaim,
-        adminRejectClaim,
-        adminRevokeClaim,
-        securityCompleteHandover,
-        securityTransferDesk,
-        updateUserStatus,
-        updateFraudStatus,
-        flagReportAsResolved,
-        toasts,
-        pushToast,
-        dismissToast,
-      }}
-    >
-      {children}
-    </AppContext.Provider>
+  const contextValue = useMemo<AppContextValue>(
+    () => ({
+      isMockPrototype: false,
+      backendConnected,
+      backendMode,
+      language,
+      setLanguage,
+      isOfflineSimulated,
+      setIsOfflineSimulated,
+      aiDegradedMode,
+      setAiDegradedMode,
+      isAuthenticated,
+      currentUser,
+      loginWithCredentials,
+      loginAsRole,
+      registerUser,
+      logout,
+      updateProfile,
+      addRegisteredBelonging,
+      users,
+      zones,
+      desks,
+      lostReports,
+      publicLostReports,
+      foundItems,
+      publicFoundItems,
+      hiddenValuablesCount,
+      matches,
+      claims,
+      notifications,
+      fraudReports,
+      auditLogs,
+      drafts,
+      refreshAll,
+      saveDraft,
+      deleteDraft,
+      submitLostReport,
+      editLostReport,
+      deleteLostReport,
+      submitFoundItem,
+      closeLostReport,
+      dismissMatch,
+      submitBlindVerification,
+      authorizeProxy,
+      extendPickupHold,
+      markNotificationRead,
+      markAllNotificationsRead,
+      adminApproveClaim,
+      adminRejectClaim,
+      adminRevokeClaim,
+      securityCompleteHandover,
+      securityTransferDesk,
+      updateUserStatus,
+      updateFraudStatus,
+      flagReportAsResolved,
+      toasts,
+      pushToast,
+      dismissToast,
+    }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [
+      backendConnected,
+      backendMode,
+      language,
+      isOfflineSimulated,
+      aiDegradedMode,
+      isAuthenticated,
+      currentUser,
+      users,
+      zones,
+      desks,
+      lostReports,
+      publicLostReports,
+      foundItems,
+      publicFoundItems,
+      hiddenValuablesCount,
+      matches,
+      claims,
+      notifications,
+      fraudReports,
+      auditLogs,
+      drafts,
+      toasts,
+      refreshAll,
+      pushToast,
+      dismissToast,
+    ]
   );
+
+  return <AppContext.Provider value={contextValue}>{children}</AppContext.Provider>;
 };
 
 export function useApp(): AppContextValue {

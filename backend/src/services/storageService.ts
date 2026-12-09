@@ -93,6 +93,8 @@ export interface StoredImageResult {
   mimeType: string;
   sizeBytes: number;
   exifStripped: boolean;
+  /** EXIF-stripped bytes for internal downstream Vision analysis (never serialized in API JSON) */
+  cleanBuffer: Buffer;
 }
 
 function getUploadsRoot(): string {
@@ -144,6 +146,7 @@ export async function storeSecureImage(
         mimeType: mime,
         sizeBytes: cleanBuffer.length,
         exifStripped: true,
+        cleanBuffer,
       };
     } catch {
       throw new StorageUnavailableError();
@@ -167,6 +170,7 @@ export async function storeSecureImage(
     mimeType: mime,
     sizeBytes: cleanBuffer.length,
     exifStripped: true,
+    cleanBuffer,
   };
 }
 

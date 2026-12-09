@@ -25,7 +25,7 @@ import { createApp } from '../app.js';
 import { closeDatabase, getDb, initDatabase } from '../db/database.js';
 import { seedDatabaseIfEmpty } from '../db/seed.js';
 import { analyzeItemImage } from '../services/aiImageAnalysisService.js';
-import { evaluateMatchPair, FoundItemForMatch, LostItemForMatch } from '../services/matchingEngine.js';
+import { evaluateMatchPair } from '../services/matchingEngine.js';
 
 interface TestRecord {
   id: string;
@@ -105,7 +105,7 @@ async function main() {
   const stuLogin = await reqApi('POST', '/api/auth/login', undefined, { email: 'arjun.reddy@campus.edu.in', password: 'Reclaim@123' });
   const adminToken = String(adminLogin.data.token);
   const staffToken = String(staffLogin.data.token);
-  const stuToken = String(stuLogin.data.token);
+  assert.ok(stuLogin.data.token);
 
   const registerStudent = async (idx: number) => {
     const r = await reqApi('POST', '/api/auth/register', undefined, {

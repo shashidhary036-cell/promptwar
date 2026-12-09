@@ -5,7 +5,6 @@ import {
   ArrowLeft,
   ArrowRight,
   Camera,
-  CheckCircle2,
   EyeOff,
   Loader2,
   Lock,

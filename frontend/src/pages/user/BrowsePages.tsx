@@ -86,9 +86,13 @@ export const BrowseFoundPage: React.FC = () => {
         </select>
         <button
           type="button"
-          onClick={() => {
+          onClick={async () => {
             setLoadingSim(true);
-            window.setTimeout(() => setLoadingSim(false), 600);
+            try {
+              await refreshAll();
+            } finally {
+              setLoadingSim(false);
+            }
           }}
           className="btn-secondary shrink-0 text-xs"
         >

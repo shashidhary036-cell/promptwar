@@ -83,7 +83,7 @@ export const ReportLostPage: React.FC = () => {
   const [photoFile, setPhotoFile] = useState<File | null>(null);
   const [isStockRef, setIsStockRef] = useState(false);
   const [altContact, setAltContact] = useState(currentUser.altPhone);
-  const [contactPreference, setContactPreference] = useState<'CAMPUS_EMAIL' | 'CAMPUS_EMAIL_AND_ALT' | 'SECURITY_DESK_ONLY'>('CAMPUS_EMAIL_AND_ALT');
+  const [contactPreference] = useState<'CAMPUS_EMAIL' | 'CAMPUS_EMAIL_AND_ALT' | 'SECURITY_DESK_ONLY'>('CAMPUS_EMAIL_AND_ALT');
   const [urgency, setUrgency] = useState<'NORMAL' | 'HIGH' | 'P0_URGENT'>('NORMAL');
 
   const [voiceActive, setVoiceActive] = useState(false);

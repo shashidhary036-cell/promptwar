@@ -385,6 +385,30 @@ async function getLatestImageAnalysis(
   return res.rows[0]?.ai_analysis_json ?? null;
 }
 
+/** Batch-fetches latest image analysis per entity ID in 1 query (eliminates N+1 queries during matching). */
+async function getLatestImageAnalysesBatch(
+  entityType: 'LOST' | 'FOUND',
+  entityIds: string[]
+): Promise<Map<string, StructuredImageAnalysis>> {
+  const map = new Map<string, StructuredImageAnalysis>();
+  if (entityIds.length === 0) return map;
+  const db = getDb();
+  const col = entityType === 'LOST' ? 'lost_item_id' : 'found_item_id';
+  const res = await db.query<{ entity_id: string; ai_analysis_json: StructuredImageAnalysis }>(
+    `SELECT DISTINCT ON (${col}) ${col} AS entity_id, ai_analysis_json
+     FROM item_images
+     WHERE ${col} = ANY($1::uuid[]) AND ai_analysis_json IS NOT NULL
+     ORDER BY ${col}, created_at DESC`,
+    [entityIds]
+  );
+  for (const row of res.rows) {
+    if (row.entity_id && row.ai_analysis_json) {
+      map.set(String(row.entity_id), row.ai_analysis_json);
+    }
+  }
+  return map;
+}
+
 function rowToLost(row: Record<string, unknown>, img: StructuredImageAnalysis | null): LostItemForMatch {
   return {
     id: String(row.id),
@@ -545,9 +569,13 @@ export async function runMatchingForLostItem(lostItemId: string): Promise<{ crea
      ORDER BY created_at DESC LIMIT 60`
   );
 
+  const foundImgMap = await getLatestImageAnalysesBatch(
+    'FOUND',
+    fRes.rows.map((r) => String(r.id))
+  );
   const evaluations: { found: FoundItemForMatch; evalRes: EvaluatedMatch }[] = [];
   for (const fRow of fRes.rows) {
-    const foundImg = await getLatestImageAnalysis('FOUND', String(fRow.id));
+    const foundImg = foundImgMap.get(String(fRow.id)) ?? null;
     const foundObj = rowToFound(fRow, foundImg);
     const evalRes = await evaluateMatchPair(lostObj, foundObj);
     if (evalRes.qualifiesForRecord) {
@@ -628,9 +656,13 @@ export async function runMatchingForFoundItem(foundItemId: string): Promise<{ cr
      ORDER BY created_at DESC LIMIT 80`
   );
 
+  const lostImgMap = await getLatestImageAnalysesBatch(
+    'LOST',
+    lRes.rows.map((r) => String(r.id))
+  );
   const evaluations: { lost: LostItemForMatch; evalRes: EvaluatedMatch }[] = [];
   for (const lRow of lRes.rows) {
-    const lostImg = await getLatestImageAnalysis('LOST', String(lRow.id));
+    const lostImg = lostImgMap.get(String(lRow.id)) ?? null;
     const lostObj = rowToLost(lRow, lostImg);
     const evalRes = await evaluateMatchPair(lostObj, foundObj);
     if (evalRes.qualifiesForRecord) {

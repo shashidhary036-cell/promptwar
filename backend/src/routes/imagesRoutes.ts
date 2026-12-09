@@ -81,9 +81,9 @@ imagesRouter.post('/upload', optionalAuth, upload.single('image'), async (req, r
     // 1. Validate magic bytes, strip EXIF GPS, store securely
     const stored = await storeSecureImage(req.file.buffer, true);
 
-    // 2. Run structured Gemini Vision analysis (or honest non-fabricating fallback)
+    // 2. Run structured Gemini Vision analysis on the EXIF-stripped buffer (GPS metadata never leaves server)
     const analysis = await analyzeItemImage({
-      imageBuffer: req.file.buffer,
+      imageBuffer: stored.cleanBuffer,
       mimeType: stored.mimeType,
       reportedCategory,
       reportedDescription,

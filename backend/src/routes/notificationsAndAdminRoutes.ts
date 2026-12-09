@@ -385,7 +385,7 @@ notificationsAndAdminRouter.post(
   '/admin/demo-reset',
   requireAuth,
   requireRole('admin'),
-  async (req, res, next) => {
+  async (_req, res, next) => {
     try {
       if (process.env.NODE_ENV === 'production' && process.env.ALLOW_DEMO_RESET !== 'true') {
         res.status(403).json({ error: 'Demo reset is disabled in production.' });

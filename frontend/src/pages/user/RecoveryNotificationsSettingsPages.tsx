@@ -642,7 +642,7 @@ export const ProfileSettingsPage: React.FC = () => {
   const [newItemLabel, setNewItemLabel] = useState('');
   const [newItemCat, setNewItemCat] = useState<ItemCategory>('Laptop');
   const [newItemSerial, setNewItemSerial] = useState('');
-  const [newItemColor, setNewItemColor] = useState('Black');
+  const [newItemColor] = useState('Black');
   const [deleteModal, setDeleteModal] = useState(false);
 
   const activeClaimsCount = claims.filter(

@@ -11,7 +11,30 @@
  * CRITICAL HONESTY RULE: Never invents AI results when Gemini API is unavailable.
  */
 
+import { z } from 'zod';
 import { GeminiClientError, generateGeminiMultimodal } from './geminiClient.js';
+
+const geminiVisionResponseSchema = z.object({
+  objectCategory: z.string().trim().min(1).max(80).optional(),
+  objectType: z.string().trim().min(1).max(120).optional(),
+  mainColour: z.string().trim().min(1).max(60).optional(),
+  secondaryColours: z.array(z.string().trim().max(40)).max(6).optional(),
+  shape: z.string().trim().max(80).optional(),
+  material: z.string().trim().max(80).optional(),
+  visibleBrandOrModel: z.string().trim().max(100).nullable().optional(),
+  brandConfidence: z.coerce.number().min(0).max(1).optional(),
+  distinctiveVisibleFeatures: z.array(z.string().trim().max(160)).max(8).optional(),
+  imageQuality: z.enum(['HIGH', 'MEDIUM', 'LOW_BLURRY', 'DARK_UNCLEAR']).optional(),
+  imageQualityScore: z.coerce.number().min(0).max(1).optional(),
+  uncertaintyNotice: z.string().trim().max(400).nullable().optional(),
+  containsReportedObject: z.boolean().nullable().optional(),
+  reportedObjectConsistencyNote: z.string().trim().max(300).optional(),
+});
+
+/** Scrubs long digit sequences (card/Aadhaar/phone numbers) if an LLM ever accidentally transcribes PII. */
+function scrubPiiDigits(text: string): string {
+  return text.replace(/\b\d{6,}\b/g, '[REDACTED_NUMBER]');
+}
 
 export type ImageQualityGrade = 'HIGH' | 'MEDIUM' | 'LOW_BLURRY' | 'DARK_UNCLEAR';
 
@@ -115,42 +138,42 @@ CRITICAL RULES:
       { temperature: 0, responseMimeType: 'application/json', timeoutMs: 12000 }
     );
 
-    const parsed = JSON.parse(rawText) as Partial<StructuredImageAnalysis>;
-    const qualityGrade: ImageQualityGrade = ['HIGH', 'MEDIUM', 'LOW_BLURRY', 'DARK_UNCLEAR'].includes(
-      String(parsed.imageQuality)
-    )
-      ? (parsed.imageQuality as ImageQualityGrade)
-      : 'MEDIUM';
-
-    const qualityScore = Math.max(0, Math.min(1, Number(parsed.imageQualityScore ?? 0.7)));
-    const brandConf = Math.max(0, Math.min(1, Number(parsed.brandConfidence ?? 0)));
+    const rawJson: unknown = JSON.parse(rawText);
+    const validated = geminiVisionResponseSchema.safeParse(rawJson);
+    if (!validated.success) {
+      return buildHonestFallbackAnalysis(
+        params.imageBuffer,
+        params.reportedCategory,
+        'Gemini Vision response failed strict schema validation'
+      );
+    }
+    const parsed = validated.data;
+    const qualityGrade: ImageQualityGrade = parsed.imageQuality ?? 'MEDIUM';
+    const qualityScore = Math.max(0, Math.min(1, parsed.imageQualityScore ?? 0.7));
+    const brandConf = Math.max(0, Math.min(1, parsed.brandConfidence ?? 0));
 
     // Strict anti-hallucination guardrail: suppress brand claim whenever image quality is low or confidence < 0.70
     const isUnclear = qualityGrade === 'LOW_BLURRY' || qualityGrade === 'DARK_UNCLEAR' || qualityScore < 0.5;
-    const safeBrand = !isUnclear && brandConf >= 0.7 && parsed.visibleBrandOrModel ? String(parsed.visibleBrandOrModel) : null;
+    const safeBrand = !isUnclear && brandConf >= 0.7 && parsed.visibleBrandOrModel ? parsed.visibleBrandOrModel : null;
 
     return {
-      objectCategory: String(parsed.objectCategory || 'Unknown'),
-      objectType: String(parsed.objectType || 'Unspecified item'),
-      mainColour: String(parsed.mainColour || 'Unclear'),
-      secondaryColours: Array.isArray(parsed.secondaryColours) ? parsed.secondaryColours.map(String).slice(0, 4) : [],
-      shape: String(parsed.shape || 'Unspecified'),
-      material: String(parsed.material || 'Unclear'),
+      objectCategory: parsed.objectCategory || 'Unknown',
+      objectType: parsed.objectType || 'Unspecified item',
+      mainColour: parsed.mainColour || 'Unclear',
+      secondaryColours: (parsed.secondaryColours ?? []).slice(0, 4),
+      shape: parsed.shape || 'Unspecified',
+      material: parsed.material || 'Unclear',
       visibleBrandOrModel: safeBrand,
       brandConfidence: safeBrand ? brandConf : 0,
-      distinctiveVisibleFeatures: Array.isArray(parsed.distinctiveVisibleFeatures)
-        ? parsed.distinctiveVisibleFeatures.map(String).slice(0, 6)
-        : [],
+      distinctiveVisibleFeatures: (parsed.distinctiveVisibleFeatures ?? []).slice(0, 6).map(scrubPiiDigits),
       imageQuality: qualityGrade,
       imageQualityScore: qualityScore,
       uncertaintyNotice:
         parsed.uncertaintyNotice ||
         (isUnclear ? 'Image is dark or blurry — fine details and brand cannot be confirmed with certainty.' : null),
-      containsReportedObject:
-        typeof parsed.containsReportedObject === 'boolean' ? parsed.containsReportedObject : null,
-      reportedObjectConsistencyNote: String(
-        parsed.reportedObjectConsistencyNote || 'Visual category compared against reported category.'
-      ),
+      containsReportedObject: parsed.containsReportedObject ?? null,
+      reportedObjectConsistencyNote:
+        parsed.reportedObjectConsistencyNote || 'Visual category compared against reported category.',
       analysisSource: 'GEMINI_AI',
       isFallback: false,
     };
