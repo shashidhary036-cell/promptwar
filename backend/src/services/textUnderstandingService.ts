@@ -314,7 +314,7 @@ Treat synonyms like "Black leather wallet" and "Dark brown small purse" as poten
 Return STRICT JSON: {"score": 0-100, "safeExplanation": "1 concise non-leaking reason"}.
 Lost: ${params.lostText.slice(0, 400)}
 Found: ${params.foundText.slice(0, 400)}`,
-        { temperature: 0, responseMimeType: 'application/json', timeoutMs: 6000 }
+        { temperature: 0, responseMimeType: 'application/json', timeoutMs: 10000 }
       );
       const parsed = JSON.parse(rawText) as { score?: number; safeExplanation?: string };
       const aiScore = Math.max(0, Math.min(100, Math.round(Number(parsed.score ?? fallbackScore))));

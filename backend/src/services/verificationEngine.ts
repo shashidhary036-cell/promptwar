@@ -81,13 +81,20 @@ export function generateZeroLeakQuestions(params: {
   sealedInnerContents: string;
   serialOrIdHint?: string;
 }): GeneratedQuestion[] {
-  const combined = `${params.sealedMarks} ${params.sealedInnerContents} ${params.serialOrIdHint ?? ''}`.toLowerCase();
+  const rawInner = (params.sealedInnerContents ?? '').trim();
+  const effectiveInner =
+    !rawInner || /^(recorded at intake|none|n\/a|not applicable|unspecified)$/i.test(rawInner)
+      ? ''
+      : rawInner;
+  const effectiveMarks = (params.sealedMarks ?? '').trim();
+  const combinedHint = `${effectiveMarks} ${effectiveInner} ${params.serialOrIdHint ?? ''}`.trim();
+  const combined = combinedHint.toLowerCase();
   const questions: GeneratedQuestion[] = [];
 
-  if (/scratch|dent|crack|scuff|tear|nick|broken|mark|chip|bent/.test(combined)) {
+  if (/scratch|dent|crack|scuff|tear|nick|broken|mark|chip|bent|dot|paint|hinge/.test(combined)) {
     questions.push({
       questionText: `Describe any specific physical mark, scratch, dent, or wear on your ${params.category.toLowerCase()} and roughly where it is located.`,
-      expectedHintPrivate: params.sealedMarks,
+      expectedHintPrivate: effectiveMarks || combinedHint,
       topicTag: 'PHYSICAL_MARK',
     });
   }
@@ -95,7 +102,7 @@ export function generateZeroLeakQuestions(params: {
   if (/sticker|decal|engraved|engrav|initial|name|written|etched|print|charm|keychain|case|cover|wallpaper/.test(combined)) {
     questions.push({
       questionText: `Describe any sticker, engraving, wallpaper, keychain, or custom design/accessory on your ${params.category.toLowerCase()}.`,
-      expectedHintPrivate: `${params.sealedMarks} ${params.sealedInnerContents}`.trim(),
+      expectedHintPrivate: `${effectiveMarks} ${effectiveInner}`.trim() || combinedHint,
       topicTag: 'CUSTOM_DESIGN',
     });
   }
@@ -103,7 +110,7 @@ export function generateZeroLeakQuestions(params: {
   if (/card|sbi|hdfc|icici|cash|aadhaar|pan|id|inside|pocket|notebook|tablet|medicine|tiffin|stapler|sim|battery|tip/.test(combined)) {
     questions.push({
       questionText: `List specific contents inside, attached to, or configured on your ${params.category.toLowerCase()} that only the true owner would know.`,
-      expectedHintPrivate: params.sealedInnerContents || params.sealedMarks,
+      expectedHintPrivate: effectiveInner || effectiveMarks || combinedHint,
       topicTag: 'INNER_CONTENTS',
     });
   }
@@ -111,7 +118,7 @@ export function generateZeroLeakQuestions(params: {
   if (/imei|serial|bluetooth|model|pin|digit|number|4\d|l8/.test(combined)) {
     questions.push({
       questionText: `Provide any hardware identifier (such as last 4 digits of IMEI/serial, Bluetooth pairing name, or SIM carrier) if applicable.`,
-      expectedHintPrivate: `${params.serialOrIdHint ?? ''} ${params.sealedInnerContents} ${params.sealedMarks}`.trim(),
+      expectedHintPrivate: `${params.serialOrIdHint ?? ''} ${effectiveInner} ${effectiveMarks}`.trim() || combinedHint,
       topicTag: 'HARDWARE_ID',
     });
   }
@@ -120,14 +127,14 @@ export function generateZeroLeakQuestions(params: {
   if (questions.length === 0) {
     questions.push({
       questionText: `Describe any unique physical characteristics, scratches, or markings on your ${params.category.toLowerCase()}.`,
-      expectedHintPrivate: params.sealedMarks,
+      expectedHintPrivate: effectiveMarks || combinedHint,
       topicTag: 'GENERAL_MARKS',
     });
   }
   if (questions.length === 1) {
     questions.push({
       questionText: `Describe any personal contents, accessories, stickers, or identifying details associated with your ${params.category.toLowerCase()}.`,
-      expectedHintPrivate: params.sealedInnerContents || params.sealedMarks,
+      expectedHintPrivate: effectiveInner || effectiveMarks || combinedHint,
       topicTag: 'GENERAL_CONTENTS',
     });
   }

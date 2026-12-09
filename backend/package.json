@@ -14,6 +14,7 @@
     "test:workflow": "tsx src/tests/agentWorkflow.test.ts",
     "test:qa": "tsx src/tests/qaAttackSuite.test.ts",
     "test:gemini": "tsx src/tests/geminiIntegration.test.ts",
+    "test:e2e-gemini": "tsx src/tests/studentWorkflowGemini.test.ts",
     "demo:live": "tsx src/scripts/runLiveDemo.ts"
   },
   "dependencies": {
